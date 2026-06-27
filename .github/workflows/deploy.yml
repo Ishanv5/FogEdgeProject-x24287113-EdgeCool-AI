@@ -1,0 +1,69 @@
+name: Deploy EdgeCool AI to AWS Elastic Beanstalk
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      # 1. Checkout codebase
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      # 2. Setup Node.js for frontend compilation
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+          cache-dependency-path: './frontend/package-lock.json'
+
+      # 3. Install frontend dependencies and build assets
+      - name: Build React Frontend
+        run: |
+          cd frontend
+          npm ci
+          npm run build
+
+      # 4. Copy built HTML/JS assets to backend static folder
+      - name: Stage Static Assets
+        run: |
+          mkdir -p backend/static
+          cp -r frontend/dist/* backend/static/
+
+      # 5. Setup Python to run backend validation tests
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      # 6. Install dependencies and run verifying suite
+      - name: Verify Backend Integrity
+        run: |
+          pip install -r requirements.txt
+          python verify.py
+
+      # 7. Create ZIP deployment bundle for Elastic Beanstalk
+      # Include the backend source, Procfile, requirements list, and verification scripts
+      - name: Package Application
+        run: |
+          zip -r deploy.zip backend Procfile requirements.txt verify.py
+
+      # 8. Deploy bundle to AWS Elastic Beanstalk
+      # Note: Configured to support AWS Session Tokens used in Learner Labs
+      - name: Deploy to Elastic Beanstalk
+        uses: einaregilsson/beanstalk-deploy@v22
+        with:
+          aws_access_key: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws_secret_key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          session_token: ${{ secrets.AWS_SESSION_TOKEN }}
+          application_name: EdgeCool-AI
+          environment_name: EdgeCoolAI-env
+          version_label: deploy-${{ github.sha }}
+          region: us-east-1
+          deployment_package: deploy.zip
